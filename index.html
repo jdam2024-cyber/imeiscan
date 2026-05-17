@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="my">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>IMEI Scanner - Clean Version</title>
+    <script src='https://cdn.jsdelivr.net/npm/tesseract.js@4/dist/tesseract.min.js'></script>
+    <style>
+        body { font-family: sans-serif; text-align: center; background-color: #ffffff; margin: 0; padding: 0; display: flex; justify-content: center; align-items: center; height: 100vh; overflow: hidden; }
+        
+        /* Background UI (Buttons Only) */
+        .controls-container { display: flex; flex-direction: column; gap: 20px; width: 80%; max-width: 300px; }
+        
+        .btn-scan { background: #007bff; color: white; padding: 20px; border-radius: 15px; cursor: pointer; font-weight: bold; font-size: 18px; border: none; box-shadow: 0 4px 10px rgba(0,123,255,0.3); }
+        .btn-open-ceir { background: white; color: #007bff; padding: 15px; border-radius: 12px; cursor: pointer; font-weight: bold; font-size: 14px; border: 2px solid #007bff; }
+        
+        #status { position: absolute; bottom: 20px; font-size: 12px; color: #888; width: 100%; }
+
+        /* Floating Notepad */
+        #floatingNote {
+            display: none; 
+            position: fixed; top: 100px; left: 50%;
+            transform: translateX(-50%);
+            width: 280px; background: white;
+            border-radius: 15px; box-shadow: 0 15px 50px rgba(0,0,0,0.4);
+            z-index: 10000; border: 2px solid #28a745; touch-action: none;
+        }
+
+        .note-header {
+            background: #28a745; color: white; padding: 12px;
+            border-radius: 13px 13px 0 0; font-size: 14px;
+            cursor: move; display: flex; justify-content: space-between; align-items: center;
+        }
+
+        .note-body { padding: 15px; }
+        textarea {
+            width: 100%; height: 110px; font-size: 17px; font-weight: bold;
+            border: 1px solid #ddd; border-radius: 8px; padding: 10px;
+            resize: none; box-sizing: border-box; text-align: center; background: #fffde7; margin-bottom: 12px;
+        }
+
+        .btn-check {
+            width: 100%; padding: 15px;
+            background: #28a745; color: white; border: none;
+            border-radius: 8px; cursor: pointer; font-weight: bold; font-size: 15px;
+        }
+        
+        .close-btn { cursor: pointer; background: rgba(255,255,255,0.3); padding: 5px 12px; border-radius: 6px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <!-- Background UI -->
+    <div class="controls-container">
+        <label class="btn-scan">
+            📷 SCAN IMEI
+            <input type="file" id="upload" accept="image/*" capture="environment" style="display: none;">
+        </label>
+        
+        <button class="btn-open-ceir" onclick="window.open('https://ceir.gov.mm/check-status', '_blank')">
+            🔗 OPEN CEIR SITE
+        </button>
+    </div>
+
+    <div id="status">အဆင်သင့်ဖြစ်ပါပြီ</div>
+
+    <!-- Floating Window -->
+    <div id="floatingNote">
+        <div class="note-header" id="dragHandler">
+            <span>✥ IMEI Note</span>
+            <!-- Close နှိပ်လျှင် အကုန် Reset ဖြစ်သွားမည် -->
+            <span class="close-btn" onclick="resetAll()">X</span>
+        </div>
+        <div class="note-body">
+            <textarea id="result" readonly></textarea>
+            <button class="btn-check" onclick="copyAndOpen()">Copy & Go to CEIR</button>
+        </div>
+    </div>
+
+    <script>
+        const upload = document.getElementById('upload');
+        const status = document.getElementById('status');
+        const result = document.getElementById('result');
+        const floatingNote = document.getElementById('floatingNote');
+        const dragHandler = document.getElementById('dragHandler');
+
+        // Scan Process
+        upload.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            status.innerText = "Scanning... ခဏစောင့်ပါ";
+            
+            Tesseract.recognize(file, 'eng', {
+                logger: m => { if(m.status === 'recognizing text') status.innerText = `Scanning: ${Math.round(m.progress * 100)}%`; }
+            }).then(({ data: { text } }) => {
+                const imeiMatches = text.match(/\b\d{15}\b/g);
+                
+                if (imeiMatches) {
+                    const unique = [...new Set(imeiMatches)];
+                    let output = "";
+                    unique.forEach((num, i) => { output += `${num}\n`; });
+
+                    result.value = output.trim();
+                    floatingNote.style.display = "block"; 
+                    status.innerText = "Scan အောင်မြင်ပါပြီ";
+
+                    // Auto Copy First IMEI
+                    navigator.clipboard.writeText(unique[0]);
+                } else {
+                    status.innerText = "IMEI မတွေ့ပါ။ ပြန်ရိုက်ကြည့်ပါ။";
+                    alert("IMEI နံပါတ် ရှာမတွေ့ပါ။ ပုံကို ပိုရှင်းအောင် ပြန်ရိုက်ပေးပါ။");
+                }
+            });
+        });
+
+        // Copy and Open
+        function copyAndOpen() {
+            const matches = result.value.match(/\d{15}/);
+            if (matches) {
+                navigator.clipboard.writeText(matches[0]).then(() => {
+                    window.open("https://ceir.gov.mm/check-status", "_blank");
+                });
+            }
+        }
+
+        // --- အဓိက လုပ်ဆောင်ချက်- Close လုပ်လျှင် အကုန် Refresh လုပ်ခြင်း ---
+        function resetAll() {
+            // စာမျက်နှာကို Refresh လုပ်လိုက်ခြင်းဖြင့် Temp file များနှင့် Scan data များ အကုန်ပျက်သွားစေသည်
+            location.reload();
+        }
+
+        // Dragging Logic
+        let isDragging = false;
+        let currentX, currentY, initialX, initialY, xOffset = 0, yOffset = 0;
+
+        dragHandler.addEventListener("mousedown", dragStart);
+        dragHandler.addEventListener("touchstart", dragStart, {passive: false});
+        window.addEventListener("mousemove", drag);
+        window.addEventListener("touchmove", drag, {passive: false});
+        window.addEventListener("mouseup", dragEnd);
+        window.addEventListener("touchend", dragEnd);
+
+        function dragStart(e) {
+            let clientX = e.type === "touchstart" ? e.touches[0].clientX : e.clientX;
+            let clientY = e.type === "touchstart" ? e.touches[0].clientY : e.clientY;
+            initialX = clientX - xOffset;
+            initialY = clientY - yOffset;
+            if (e.target === dragHandler || dragHandler.contains(e.target)) isDragging = true;
+        }
+
+        function drag(e) {
+            if (isDragging) {
+                e.preventDefault();
+                let clientX = e.type === "touchmove" ? e.touches[0].clientX : e.clientX;
+                let clientY = e.type === "touchmove" ? e.touches[0].clientY : e.clientY;
+                currentX = clientX - initialX;
+                currentY = clientY - initialY;
+                xOffset = currentX;
+                yOffset = currentY;
+                floatingNote.style.transform = `translate3d(${currentX}px, ${currentY}px, 0)`;
+            }
+        }
+
+        function dragEnd() {
+            initialX = currentX;
+            initialY = currentY;
+            isDragging = false;
+        }
+    </script>
+</body>
+</html>
